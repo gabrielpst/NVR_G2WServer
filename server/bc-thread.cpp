@@ -71,6 +71,8 @@ static void do_error_event(struct bc_record *bc_rec, bc_event_level_t level,
 
 void stop_handle_properly(struct bc_record *bc_rec)
 {
+	bc_rec->input_up = false;
+
 	/* The substream thread writes to the live muxers: stop it before they
 	 * are freed. */
 	if (bc_rec->liveview_substream)
@@ -300,6 +302,7 @@ void bc_record::run()
 			offline_since = 0;
 			last_start_error.clear();
 			connected_since = bc_gettime_monotonic();
+			input_up = true;
 
 			if (bc->type == BC_DEVICE_LAVF) {
 				const char *info = reinterpret_cast<lavf_device*>(bc->input)->stream_info();
@@ -513,6 +516,8 @@ void bc_record::run()
 			notify_device_state("BACK ONLINE");
 		}
 
+		last_packet = (long)bc_gettime_monotonic();
+
 		packet = bc->input->packet();
 		bc->source->send(packet);
 
@@ -616,6 +621,9 @@ bc_record::bc_record(int i)
 
 	osd_time = 0;
 	start_failed = 0;
+	input_up = false;
+	last_packet = 0;
+	health_since = (long)bc_gettime_monotonic();
 
 	memset(&event, 0, sizeof(event));
 

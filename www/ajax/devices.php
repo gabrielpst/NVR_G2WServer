@@ -130,6 +130,23 @@ class devices extends Controller {
 		$this->info['total_devices'] += count($this->ipCameras->ok);
 		$this->info['total_devices'] += count($this->ipCameras->disabled);
 	}
+/**
+ * Estado de cada câmera para as listas em XML e JSON: id => estado (ok, erro,
+ * alerta, desativada ou neutro), rótulo e se está no ar. A regra é a de
+ * G2WGestao::cameras(), a mesma do painel /gestao.
+ */
+private function estadosDasCameras() {
+    $estados = array();
+    foreach (G2WGestao::cameras() as $c) {
+        $estados[$c['id']] = array(
+            'estado' => $c['estado']['nivel'],
+            'rotulo' => $c['estado']['rotulo'],
+            'no_ar' => $c['no_ar'],
+        );
+    }
+    return $estados;
+}
+
 public function MakeXML() {
     $this_user = new user('id', $_SESSION['id']);
     $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" \x3f>\n<devices>\n";
@@ -144,6 +161,7 @@ public function MakeXML() {
 
     $short_props = array('protocol', 'device_name', 'resolutionX', 'resolutionY');
     $block_props = array('rtsp_password', 'rtsp_username');
+    $estados = $this->estadosDasCameras();
 
     foreach($devices as $device) {
         if (isset($device->info['id']) and 
@@ -164,6 +182,16 @@ public function MakeXML() {
                 continue;
             if (!$this->admin && !$this->camposDoUsuario($prop)) continue;
             $xml .= "    <$prop>".htmlspecialchars($val)."</$prop>\n";
+        }
+
+        // G2W 2026-11: estado real da câmera, o mesmo do painel /gestao.
+        // <status> acima continua como era ("OK" = não desativada), para os
+        // aplicativos que já o leem; quem quer saber se há imagem lê estes.
+        if (!empty($device->info['id']) && isset($estados[intval($device->info['id'])])) {
+            $e = $estados[intval($device->info['id'])];
+            $xml .= "    <estado>".htmlspecialchars($e['estado'])."</estado>\n";
+            $xml .= "    <estado_rotulo>".htmlspecialchars($e['rotulo'])."</estado_rotulo>\n";
+            $xml .= "    <no_ar>".($e['no_ar'] ? '1' : '0')."</no_ar>\n";
         }
 
         // Add oldest recording date
@@ -201,6 +229,7 @@ public function MakeJSON() {
 
     $short_props = array('protocol', 'device_name', 'resolutionX', 'resolutionY');
     $block_props = array('rtsp_password', 'rtsp_username');
+    $estados = $this->estadosDasCameras();
 
     foreach ($devices as $device) {
         if (isset($device->info['id']) && !$this_user->camPermission($device->info['id']))
@@ -233,6 +262,14 @@ public function MakeJSON() {
                 $date = new DateTime('@' . $result[0]['oldest']);
                 $device_data['oldest_recording'] = $date->format('c');
             }
+        }
+
+        // G2W 2026-11: mesmos campos novos da lista em XML
+        if (!empty($device->info['id']) && isset($estados[intval($device->info['id'])])) {
+            $e = $estados[intval($device->info['id'])];
+            $device_data['estado'] = $e['estado'];
+            $device_data['estado_rotulo'] = $e['rotulo'];
+            $device_data['no_ar'] = $e['no_ar'];
         }
 
         $json_data['devices'][] = $device_data;

@@ -368,9 +368,49 @@ class G2WGestao
         return $esquema.'://'.$partes[0].':'.$partes[1].$caminho;
     }
 
+    // ------------------------------------------------ sinal do motor
+    // O bc-server publica a cada 5 s, em ARQ_SINAL_MOTOR, se cada câmera está
+    // conectada e há quantos segundos chegou o último pacote dela (ver
+    // camera_health_thread em server/bc-server.cpp). É o sinal mais fresco de
+    // "câmera no ar": não depende de a câmera estar gravando nem da miniatura,
+    // que só se renova a cada ~2 min.
+    const ARQ_SINAL_MOTOR = '/tmp/bluecherry_camera_health';
+    // relatório mais velho que isso = motor parado (ele escreve a cada 5 s)
+    const SEG_SINAL_VELHO = 20;
+    // conectada, mas sem pacote há mais que isso = sem sinal
+    const SEG_SEM_PACOTE = 15;
+
+    /**
+     * Sinal do motor por câmera: array(id => array('no_ar' => bool, 'seg' => int)),
+     * ou null quando não há relatório válido e recente (motor parado ou de
+     * versão anterior a este arquivo).
+     */
+    public static function sinalMotor()
+    {
+        static $feito = false, $sinal = null;
+        if ($feito) return $sinal;
+        $feito = true;
+
+        $linhas = @file(self::ARQ_SINAL_MOTOR, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if (!$linhas || !preg_match('/^v1 (\d+)$/', $linhas[0], $m)) return null;
+        if (abs(time() - intval($m[1])) > self::SEG_SINAL_VELHO) return null;
+
+        $sinal = array();
+        for ($i = 1; $i < count($linhas); $i++) {
+            if (!preg_match('/^(\d+) ([01]) (\d+)$/', $linhas[$i], $c)) continue;
+            $seg = intval($c[3]);
+            $sinal[intval($c[1])] = array(
+                'no_ar' => ($c[2] === '1' && $seg <= self::SEG_SEM_PACOTE),
+                'seg' => $seg,
+            );
+        }
+        return $sinal;
+    }
+
     public static function cameras()
     {
         $agora = time();
+        $motor = self::sinalMotor();
         $global = self::agendaGlobal();
         $slot = intval(date('G')) + intval(date('w')) * 24;
 
@@ -432,8 +472,27 @@ class G2WGestao
 
             $antiga = (isset($agg[$id]) && $agg[$id]['antiga']) ? intval($agg[$id]['antiga']) : null;
 
+            // "No ar" = a câmera está entregando vídeo ao servidor agora.
+            // Com o sinal do motor, é ele que decide (câmera que o motor ainda
+            // não relata conta como fora). Sem o sinal, vale o que dava para
+            // saber antes: arquivo crescendo ou miniatura em dia.
+            $seg_sem_sinal = null;
+            if (intval($l['disabled'])) {
+                $no_ar = false;
+            } elseif ($motor !== null) {
+                $no_ar = isset($motor[$id]) && $motor[$id]['no_ar'];
+                $seg_sem_sinal = $no_ar ? 0 : (isset($motor[$id]) ? $motor[$id]['seg'] : null);
+            } else {
+                $no_ar = $gravando || $imagem_ok;
+            }
+
             if (intval($l['disabled'])) {
                 $estado = array('desativada', 'Desativada', 'A câmera está desligada no sistema.');
+            } elseif ($motor !== null && !$no_ar) {
+                $estado = array('erro', 'Fora do ar', ($seg_sem_sinal === null
+                    ? 'O servidor não está recebendo vídeo desta câmera.'
+                    : 'Sem sinal da câmera há '.self::duracao($seg_sem_sinal).'.')
+                    .' Verifique a câmera, a energia e a rede.');
             } elseif ($gravando) {
                 $estado = array('ok', 'Gravando', 'Gravação em andamento.');
             } elseif ($deve_gravar && ($min_sem_gravar === null || $min_sem_gravar >= self::MIN_SEM_GRAVAR_ALERTA)) {
@@ -471,6 +530,8 @@ class G2WGestao
                 'ultima_gravacao' => $ultima ?: null,
                 'min_sem_gravar' => $min_sem_gravar,
                 'imagem_ok' => (bool)$imagem_ok,
+                'no_ar' => (bool)$no_ar,
+                'seg_sem_sinal' => $seg_sem_sinal,
                 'imagem_ts' => $snap_ts ?: null,
                 'imagem_agendada' => (bool)$agenda_min,
                 'mais_antiga' => $antiga,

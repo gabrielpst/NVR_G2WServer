@@ -1726,6 +1726,63 @@ static void xml_devices_status(pugi::xml_node& node)
 	pthread_mutex_unlock(&bc_rec_list_lock);
 }
 
+/* Camera health for the panel, the app and external monitoring.
+ *
+ * Every CAMERA_HEALTH_PERIOD seconds a small text file is replaced (written
+ * aside and renamed, so a reader never sees it half written):
+ *
+ *   v1 <unix time of this report>
+ *   <device id> <1 if the input is connected, else 0> <seconds since the last packet>
+ *
+ * For a device that has not delivered any packet yet, the third field counts
+ * from the creation of its thread. Only ids and numbers: no name, address or
+ * credential. It has its own thread, and uses no database, so that a slow
+ * database does not make every camera look offline; and it reads only atomic
+ * fields, unlike the status socket, whose report walks structures that the
+ * device threads free when they reconnect. */
+#define CAMERA_HEALTH_FILE    "/tmp/bluecherry_camera_health"
+#define CAMERA_HEALTH_PERIOD  5
+
+static void *camera_health_thread(void *)
+{
+	pthread_setname_np(pthread_self(), "CAMHEALTH");
+
+	for (;;) {
+		std::string report;
+		char line[96];
+		long now = (long)bc_gettime_monotonic();
+
+		snprintf(line, sizeof(line), "v1 %ld\n", (long)time(NULL));
+		report = line;
+
+		pthread_mutex_lock(&bc_rec_list_lock);
+		for (auto it = bc_rec_list.begin(); it != bc_rec_list.end(); it++) {
+			bc_record *r = *it;
+			long last = r->last_packet;
+			long ref = last ? last : (long)r->health_since;
+
+			snprintf(line, sizeof(line), "%d %d %ld\n", r->id,
+				(r->input_up && last) ? 1 : 0, now > ref ? now - ref : 0);
+			report += line;
+		}
+		pthread_mutex_unlock(&bc_rec_list_lock);
+
+		FILE *f = fopen(CAMERA_HEALTH_FILE ".tmp", "w");
+		if (f) {
+			bool ok = fputs(report.c_str(), f) >= 0;
+			ok = (fclose(f) == 0) && ok;
+			if (ok) {
+				chmod(CAMERA_HEALTH_FILE ".tmp", 0644);
+				rename(CAMERA_HEALTH_FILE ".tmp", CAMERA_HEALTH_FILE);
+			}
+		}
+
+		sleep(CAMERA_HEALTH_PERIOD);
+	}
+
+	return NULL;
+}
+
 static void xml_status_callback(pugi::xml_document& xmldoc)
 {
 	pugi::xml_node rootNode = xmldoc.append_child();
@@ -1902,6 +1959,14 @@ int main(int argc, char **argv)
 
 	/* Mutex */
 	bc_initialize_mutexes();
+
+	{
+		pthread_t health_tid;
+		if (pthread_create(&health_tid, NULL, camera_health_thread, NULL) == 0)
+			pthread_detach(health_tid);
+		else
+			bc_log(Error, "Failed to start the camera health thread");
+	}
 
 	/* Start monitoring */
 	bc_stats stats;

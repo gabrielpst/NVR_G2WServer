@@ -21,6 +21,7 @@
 #include "libbluecherry.h"
 #include <pthread.h>
 #include <thread>
+#include <atomic>
 
 extern "C" {
 #include <libavformat/avformat.h>
@@ -120,6 +121,12 @@ public:
 
 	time_t			osd_time;
 	unsigned int		start_failed;
+
+	/* Health signal, read by the thread that publishes camera health (see
+	 * camera_health_thread in bc-server.cpp). Monotonic seconds. */
+	std::atomic<bool>	input_up;      /* input connected and delivering */
+	std::atomic<long>	last_packet;   /* last packet read; 0 = none yet */
+	std::atomic<long>	health_since;  /* when this device thread was created */
 
 	pthread_t		thread;
 
