@@ -17,7 +17,9 @@
  * servidor.ok  o motor (bc-server) está publicando o sinal das câmeras
  * no_ar        a câmera está entregando vídeo agora; é o campo para alerta
  * seg_sem_sinal  0 quando no ar; segundos sem pacote quando fora; null
- *                quando não dá para saber (câmera desativada, motor parado)
+ *                quando não dá para saber (motor parado)
+ *
+ * Câmera desativada no sistema não entra na lista.
  */
 class saude extends Controller {
 
@@ -60,13 +62,15 @@ class saude extends Controller {
 
         $cameras = array();
         foreach (G2WGestao::cameras() as $c) {
+            // desativada de propósito não é câmera a vigiar: fica fora da lista
+            if ($c['desativada']) continue;
             $cameras[] = array(
-                'id' => $c['id'],
-                'nome' => $c['nome'],
+                'id' => intval($c['id']),
+                'nome' => (string)$c['nome'],
                 'estado' => $c['estado']['nivel'],
                 'rotulo' => $c['estado']['rotulo'],
-                'no_ar' => $c['no_ar'],
-                'seg_sem_sinal' => $c['seg_sem_sinal'],
+                'no_ar' => (bool)$c['no_ar'],
+                'seg_sem_sinal' => ($c['seg_sem_sinal'] === null) ? null : intval($c['seg_sem_sinal']),
             );
         }
 
