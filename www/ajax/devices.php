@@ -170,7 +170,7 @@ public function MakeXML() {
         if (!empty($device->info['id'])) {
             $result = data::query("SELECT MIN(start) as oldest 
                                  FROM Media 
-                                 WHERE device_id = {$device->info['id']}");
+                                 WHERE device_id = ".intval($device->info['id'])." AND archive=0 AND filepath<>''"); // G2W 2026-11: archive=1 = arquivo já apagado pela limpeza do motor
             
             if ($result[0]['oldest'] === NULL) {
                 $xml .= "    <oldest_recording>NULL</oldest_recording>\n";
@@ -225,7 +225,7 @@ public function MakeJSON() {
         if (!empty($device->info['id'])) {
             $result = data::query("SELECT MIN(start) as oldest 
                                  FROM Media 
-                                 WHERE device_id = {$device->info['id']}");
+                                 WHERE device_id = ".intval($device->info['id'])." AND archive=0 AND filepath<>''"); // G2W 2026-11: archive=1 = arquivo já apagado pela limpeza do motor
             
             if ($result[0]['oldest'] === NULL) {
                 $device_data['oldest_recording'] = "NULL";

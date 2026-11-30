@@ -18,12 +18,15 @@ class eventsIndex extends Controller {
 
         $events_portion = 5000;
 
-        $query = "SELECT EventsCam.*, Media.size AS media_size, Media.start, Media.end, Devices.device_name, ((Media.size>0 OR Media.end=0) AND Media.filepath!='') AS media_available, ".
+        $query = "SELECT EventsCam.*, Media.size AS media_size, Media.start, Media.end, Devices.device_name, ((Media.size>0 OR Media.end=0) AND Media.filepath!='' AND Media.archive=0) AS media_available, ".
             "IFNULL(TIMESTAMPDIFF(SECOND, Media.start, Media.end), 0) AS media_duration ".
             "FROM EventsCam ".
             "LEFT JOIN Media ON (EventsCam.media_id=Media.id) ".
             "LEFT JOIN Devices ON (EventsCam.device_id=Devices.id) ".
-            "WHERE ";
+            // G2W 2026-11: archive=1 = gravação que a limpeza do motor já tirou
+            // do disco (o motor marca EventsCam e Media). Sem isto o app pintava
+            // na barra horas que não existem mais e não conseguia tocar.
+            "WHERE EventsCam.archive=0 AND (EventsCam.media_id IS NULL OR (Media.archive=0 AND Media.filepath!='')) AND ";
 
 
         if (isset($_GET['beforeId']))

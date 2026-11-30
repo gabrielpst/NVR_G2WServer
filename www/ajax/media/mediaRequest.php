@@ -120,6 +120,12 @@ class mediaRequest extends Controller {
         // arquivo (antes bastava estar logado e trocar o id).
         $this->user->camPermission($item['device_id']) or requestError('E: no permission for this camera');
 
+        // G2W 2026-11: gravação arquivada (a limpeza do motor apagou o arquivo)
+        // ou arquivo que sumiu: 404 claro, em vez de erro na leitura.
+        if (!empty($item['archive']) || empty($item['filepath']) || !is_file($item['filepath'])) {
+            header('HTTP/1.1 404 Not Found');
+            die('<error>E: recording no longer available</error>');
+        }
 
         dl_file_resumable($item['filepath']);
 

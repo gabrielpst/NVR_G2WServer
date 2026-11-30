@@ -77,7 +77,7 @@ class playback extends Controller {
                 if ($continuous) $where_add .= " AND type_id='continuous'";
             }
 
-            $query = "SELECT EventsCam.*, Devices.device_name, Media.id as media_id, Media.size AS media_size, Media.start, Media.end, ((Media.size>0 OR Media.end=0) AND Media.filepath!='') AS media_available
+            $query = "SELECT EventsCam.*, Devices.device_name, Media.id as media_id, Media.size AS media_size, Media.start, Media.end, ((Media.size>0 OR Media.end=0) AND Media.filepath!='' AND Media.archive=0) AS media_available
                 FROM EventsCam
                 LEFT JOIN Media ON (EventsCam.media_id=Media.id)
                 LEFT JOIN Devices ON (EventsCam.device_id=Devices.id)

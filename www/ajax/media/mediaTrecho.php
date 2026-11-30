@@ -86,7 +86,7 @@ class mediaTrecho extends Controller
         // end=0 é o arquivo ainda em gravação (ou sobra de reinício): não tem
         // índice e o ffmpeg não lê; fica de fora.
         $linhas = G2WGestao::q("SELECT id, start, end, size, filepath FROM Media
-            WHERE device_id=? AND filepath<>'' AND end>0 AND start<? AND end>? AND start>?
+            WHERE device_id=? AND filepath<>'' AND archive=0 AND end>0 AND start<? AND end>? AND start>?
             ORDER BY start, id LIMIT 60", 'iiii', array($id, $fim, $inicio, $inicio - 86400));
         $pastas = $this->pastasDeGravacao();
         $partes = array();
