@@ -12,6 +12,12 @@ class eventsIndex extends Controller {
     public function getData()
     {
         $current_user = $this->user;
+
+        // G2W 2026-12, multiservidor: gravações de câmera de outro servidor
+        if (isset($_GET['device_id']) && G2WMulti::ehRemota($_GET['device_id'])) {
+            $this->eventosRemotos(intval($_GET['device_id']));
+            return;
+        }
         //$number_of_recs =  data::query("SELECT COUNT(*) as n From EventsCam");
         //$memory_limit = intval(max($number_of_recs[0]['n']/20000,1)*256).'M';
         //ini_set('memory_limit', $memory_limit);
@@ -148,6 +154,58 @@ class eventsIndex extends Controller {
 
         echo json_encode($data, JSON_PRETTY_PRINT);
 
+    }
+
+    /* Mesmo formato da lista local; ids de gravação no formato do principal
+     * (G2WMulti::idMidia). Exige startTime e endTime (o app sempre manda). */
+    private function eventosRemotos($camId)
+    {
+        header('Content-Type: application/json');
+        $vazio = array('title' => 'Bluecherry Events for ' . $_SERVER['SERVER_NAME'], 'updated' => date(DATE_ATOM), 'entry' => array());
+        if (!$this->user->camPermission($camId)) { echo json_encode($vazio); return; }
+        $cam = G2WMulti::camera($camId);
+        $srv = $cam ? G2WMulti::servidorDaCamera($cam) : null;
+        $ini = isset($_GET['startTime']) ? strtotime($_GET['startTime']) : false;
+        $fim = isset($_GET['endTime']) ? strtotime($_GET['endTime']) : false;
+        if (!$cam || !$srv || $ini === false || $fim === false) { echo json_encode($vazio); return; }
+        if ($cam['servidor_fora']) {
+            http_response_code(503);
+            echo json_encode(array('erro' => 'Servidor da câmera fora do ar.') + $vazio);
+            return;
+        }
+        $r = G2WMulti::pedirCru($srv, 'eventos', array('camera' => $cam['remoto_id'], 'inicio' => max(0, $ini), 'fim' => max(0, $fim)), array('tempo' => 20));
+        $j = ($r['codigo'] === 200) ? json_decode($r['corpo'], true) : null;
+        if (!is_array($j) || !isset($j['eventos']) || !is_array($j['eventos'])) {
+            http_response_code(502);
+            echo json_encode(array('erro' => 'O servidor da câmera não respondeu.') + $vazio);
+            return;
+        }
+        $base = (!empty($_SERVER['HTTPS']) ? 'https' : 'http') . '://' . $_SERVER['HTTP_HOST'];
+        $entries = array();
+        foreach ($j['eventos'] as $e) {
+            $t = intval($e['time'] ?? 0);
+            $nivel = preg_replace('/[^a-z0-9_-]/i', '', (string)($e['level_id'] ?? ''));
+            $tipo = preg_replace('/[^a-z0-9_-]/i', '', (string)($e['type_id'] ?? ''));
+            $entry = array(
+                'id' => 'http://' . $_SERVER['SERVER_NAME'] . '/events/?id=' . $camId . '-' . intval($e['id'] ?? 0),
+                'title' => $nivel . ': ' . $tipo . ' event on device ' . $cam['nome'],
+                'published' => date(DATE_ATOM, $t),
+            );
+            if (intval($e['length'] ?? 0) > 0) $entry['updated'] = date(DATE_ATOM, $t + intval($e['length']));
+            $entry['category'] = array('scheme' => 'http://www.bluecherrydvr.com/atom.html', 'term' => $camId . '/' . $nivel . '/' . $tipo);
+            $mid = empty($e['media_id']) ? null : G2WMulti::idMidia($camId, $e['media_id']);
+            if ($mid && !empty($e['media_available'])) {
+                $entry['content'] = array(
+                    'media_id' => $mid,
+                    'media_size' => intval($e['media_size'] ?? 0),
+                    'media_duration' => intval($e['media_duration'] ?? 0),
+                    'content' => $base . '/media/request.php?id=' . $mid,
+                );
+            }
+            $entries[] = $entry;
+        }
+        $vazio['entry'] = $entries;
+        echo json_encode($vazio, JSON_PRETTY_PRINT);
     }
 
     public function postData()

@@ -53,6 +53,9 @@ class mediaRequest extends Controller {
             // permissão por câmera (mesmo esquema do MJPEG/screenshot)
             $this->user->camPermission($id) or requestError('E: no permission for this camera');
 
+            // G2W 2026-12, multiservidor: foto da câmera de outro servidor
+            if (G2WMulti::ehRemota($id)) $this->miniaturaRemota($id);
+
             require_once('/usr/share/bluecherry/snapshots/snapshot-lib.php');
             $snap = bc_snap_path($id);
 
@@ -104,6 +107,11 @@ class mediaRequest extends Controller {
 
         $id = intval($_GET['id']);
 
+        // G2W 2026-12, multiservidor: gravação de câmera de outro servidor. O
+        // id carrega a câmera (ver G2WMulti): a permissão é conferida aqui e o
+        // secundário confere que a gravação é daquela câmera.
+        if (G2WMulti::ehMidiaRemota($_GET['id'])) $this->midiaRemota($_GET['id']);
+
         mb_http_output("pass");
 
         
@@ -129,6 +137,34 @@ class mediaRequest extends Controller {
 
         dl_file_resumable($item['filepath']);
 
+    }
+
+    private function miniaturaRemota($id)
+    {
+        $cam = G2WMulti::camera($id);
+        $srv = $cam ? G2WMulti::servidorDaCamera($cam) : null;
+        if (!$cam || !$srv || $cam['servidor_fora']) requestError('E: snapshot not available yet');
+        $r = G2WMulti::pedirCru($srv, 'miniatura', array('camera' => $cam['remoto_id']), array('tempo' => 20));
+        if ($r['codigo'] !== 200 || strpos($r['tipo'], 'image/jpeg') !== 0) requestError('E: snapshot not available yet');
+        header('Content-Type: image/jpeg');
+        header('Cache-Control: no-cache');
+        echo $r['corpo'];
+        exit();
+    }
+
+    private function midiaRemota($idCompleto)
+    {
+        list($camId, $midia) = G2WMulti::separarMidia($idCompleto);
+        if (!G2WMulti::ehRemota($camId) || $midia < 1) requestError('Could not retrieve media for '.intval($idCompleto));
+        $this->user->camPermission($camId) or requestError('E: no permission for this camera');
+        $cam = G2WMulti::camera($camId);
+        $srv = $cam ? G2WMulti::servidorDaCamera($cam) : null;
+        if (!$cam || !$srv) requestError('Could not retrieve media for '.intval($idCompleto));
+        if ($cam['servidor_fora']) { header('HTTP/1.1 503 Service Unavailable'); die('<error>E: camera server offline</error>'); }
+        $ok = G2WMulti::repassar($srv, 'midia', array('camera' => $cam['remoto_id'], 'id' => $midia),
+            array('Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges', 'Content-Disposition'));
+        if (!$ok) { header('HTTP/1.1 502 Bad Gateway'); die('<error>E: camera server did not answer</error>'); }
+        exit();
     }
 }
 

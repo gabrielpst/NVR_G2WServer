@@ -1435,7 +1435,9 @@ class G2WGestao
     public static function definirPermissoes(array $userIds, $grupos, $avulsas)
     {
         $grupos = self::filtrarIds($grupos, 'G2WGrupos');
-        $avulsas = self::filtrarIds($avulsas, 'Devices');
+        // G2W 2026-12: avulsa pode ser câmera de outro servidor (multiservidor)
+        $avulsas = array_values(array_unique(array_merge(self::filtrarIds($avulsas, 'Devices'),
+            G2WMulti::filtrarIds(is_array($avulsas) ? $avulsas : array()))));
         $comuns = array();
         foreach (self::filtrarIds($userIds, 'Users') as $u) {
             $r = self::q("SELECT access_setup FROM Users WHERE id=?", 'i', array($u));
@@ -1464,7 +1466,9 @@ class G2WGestao
     public static function salvarGrupo($id, $nome, $cameras)
     {
         $nome = self::validarNomeGrupo($nome);
-        $cameras = self::filtrarIds($cameras, 'Devices');
+        // G2W 2026-12: o grupo pode ter câmeras de outros servidores (multiservidor)
+        $cameras = array_values(array_unique(array_merge(self::filtrarIds($cameras, 'Devices'),
+            G2WMulti::filtrarIds(is_array($cameras) ? $cameras : array()))));
         $dup = self::q("SELECT id FROM G2WGrupos WHERE nome=? AND id<>?", 'si', array($nome, intval($id)));
         if ($dup) throw new InvalidArgumentException('Já existe um grupo com esse nome.');
         data::query("START TRANSACTION", true);
@@ -1559,9 +1563,18 @@ class G2WGestao
         if ($transacao) data::query("START TRANSACTION", true);
         try {
             // vínculos de usuário/câmera/grupo que não existem mais
-            self::q("DELETE x FROM G2WUsuarioCameras x LEFT JOIN Users u ON u.id=x.user_id LEFT JOIN Devices d ON d.id=x.device_id WHERE u.id IS NULL OR d.id IS NULL");
+            // G2W 2026-12: câmera de outro servidor (G2WCamerasRemotas) não está
+            // em Devices e continua valendo (multiservidor)
+            if (G2WMulti::temTabelas()) {
+                self::q("DELETE x FROM G2WUsuarioCameras x LEFT JOIN Users u ON u.id=x.user_id LEFT JOIN Devices d ON d.id=x.device_id
+                    LEFT JOIN G2WCamerasRemotas r ON r.id=x.device_id WHERE u.id IS NULL OR (d.id IS NULL AND r.id IS NULL)");
+                self::q("DELETE x FROM G2WGrupoCameras x LEFT JOIN Devices d ON d.id=x.device_id LEFT JOIN G2WCamerasRemotas r ON r.id=x.device_id
+                    LEFT JOIN G2WGrupos g ON g.id=x.grupo_id WHERE (d.id IS NULL AND r.id IS NULL) OR g.id IS NULL");
+            } else {
+                self::q("DELETE x FROM G2WUsuarioCameras x LEFT JOIN Users u ON u.id=x.user_id LEFT JOIN Devices d ON d.id=x.device_id WHERE u.id IS NULL OR d.id IS NULL");
+                self::q("DELETE x FROM G2WGrupoCameras x LEFT JOIN Devices d ON d.id=x.device_id LEFT JOIN G2WGrupos g ON g.id=x.grupo_id WHERE d.id IS NULL OR g.id IS NULL");
+            }
             self::q("DELETE x FROM G2WUsuarioGrupos x LEFT JOIN Users u ON u.id=x.user_id LEFT JOIN G2WGrupos g ON g.id=x.grupo_id WHERE u.id IS NULL OR g.id IS NULL");
-            self::q("DELETE x FROM G2WGrupoCameras x LEFT JOIN Devices d ON d.id=x.device_id LEFT JOIN G2WGrupos g ON g.id=x.grupo_id WHERE d.id IS NULL OR g.id IS NULL");
 
             $todas = array_map('intval', array_column(self::q("SELECT id FROM Devices ORDER BY id"), 'id'));
             $filtro = '';

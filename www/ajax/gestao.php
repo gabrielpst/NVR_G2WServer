@@ -196,6 +196,11 @@ class gestao extends Controller
             $cams[] = array('id' => intval($c['id']), 'nome' => (string)$c['device_name']);
         }
         $grupos_ligados = G2WGestao::gruposLigados();
+        // G2W 2026-12, multiservidor: câmera de outro servidor só entra por
+        // grupo ou avulsa (fora da lista de bloqueio)
+        if ($grupos_ligados) {
+            foreach (G2WMulti::cameras() as $c) $cams[] = array('id' => $c['id'], 'nome' => $c['servidor'].' · '.$c['nome']);
+        }
         if ($grupos_ligados) {
             $perm = G2WGestao::permissoesDosUsuarios();
             foreach ($us['lista'] as $k => $u) {
@@ -926,6 +931,10 @@ class gestao extends Controller
         $cams = array();
         foreach (G2WGestao::cameras() as $c) {
             if (!in_array($c['id'], G2WGestao::idsRemovidas(), true)) $cams[] = array('id' => $c['id'], 'nome' => $c['nome'], 'desativada' => $c['desativada']);
+        }
+        // G2W 2026-12, multiservidor: câmeras dos servidores conectados
+        foreach (G2WMulti::cameras() as $c) {
+            $cams[] = array('id' => $c['id'], 'nome' => $c['servidor'].' · '.$c['nome'], 'desativada' => $c['desativada']);
         }
         return $this->pagina('grupos', 'Grupos', array(
             'ligado' => G2WGestao::gruposLigados(),

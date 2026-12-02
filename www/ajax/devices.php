@@ -135,6 +135,35 @@ class devices extends Controller {
  * alerta, desativada ou neutro), rótulo e se está no ar. A regra é a de
  * G2WGestao::cameras(), a mesma do painel /gestao.
  */
+/**
+ * G2W 2026-12, multiservidor: câmeras de outros servidores para a lista, só
+ * as que o usuário pode ver (regra do principal) e só campos sem segredo.
+ */
+private function remotas($user) {
+    $res = array();
+    try {
+        foreach (G2WMulti::camerasDoUsuario($user) as $c) {
+            $res[] = array(
+                'id' => $c['id'],
+                'device_name' => $c['nome'],
+                'protocol' => 'G2W-REMOTA',
+                'resolutionX' => $c['largura'],
+                'resolutionY' => $c['altura'],
+                'status' => $c['desativada'] ? 'disabled' : 'OK',
+                'disabled' => $c['desativada'] ? '1' : '0',
+                'estado' => $c['desativada'] ? 'desativada' : $c['estado'],
+                'estado_rotulo' => $c['desativada'] ? 'Desativada' : $c['rotulo'],
+                'no_ar' => $c['no_ar'],
+                'oldest_recording' => $c['antiga'] === null ? 'NULL' : (new DateTime('@'.$c['antiga']))->format('c'),
+                'servidor' => $c['servidor'],
+            );
+        }
+    } catch (Throwable $e) {
+        error_log('G2W multiservidor: lista remota: '.$e->getMessage());
+    }
+    return $res;
+}
+
 private function estadosDasCameras() {
     $estados = array();
     foreach (G2WGestao::cameras() as $c) {
@@ -210,6 +239,18 @@ public function MakeXML() {
 
         $xml .= "  </device>\n";
     }
+    // G2W 2026-12, multiservidor: câmeras de outros servidores que o usuário
+    // pode ver, no mesmo formato (o app não sabe a diferença)
+    if (!isset($_GET['short'])) {
+        foreach ($this->remotas($this_user) as $d) {
+            $xml .= '  <device id="'.$d['id'].'">'."\n";
+            foreach ($d as $prop => $val) {
+                if (is_bool($val)) $val = $val ? '1' : '0';
+                $xml .= "    <$prop>".htmlspecialchars((string)$val)."</$prop>\n";
+            }
+            $xml .= "  </device>\n";
+        }
+    }
     $xml .= "</devices>";
     header('Content-type: text/xml');
     print $xml;
@@ -273,6 +314,9 @@ public function MakeJSON() {
         }
 
         $json_data['devices'][] = $device_data;
+    }
+    if (!isset($_GET['short'])) {
+        foreach ($this->remotas($this_user) as $d) $json_data['devices'][] = $d;
     }
 
     header('Content-type: application/json');

@@ -19,8 +19,17 @@ class mediaHls extends Controller {
 			$data = "no_permission";
 		}
 
-        $this_camera = data::getObject('Devices', 'id', $_GET['id']);
-        if ($this_camera[0]['disabled'] == true){
+        // G2W 2026-12, multiservidor: câmera de outro servidor (a permissão já
+        // foi conferida acima pela regra do principal)
+        $remota = isset($_GET['id']) && G2WMulti::ehRemota($_GET['id']) ? G2WMulti::camera($_GET['id']) : null;
+        $this_camera = $remota
+            ? array(array('disabled' => $remota['desativada']))
+            : data::getObject('Devices', 'id', $_GET['id']);
+        if ($status && isset($_GET['id']) && G2WMulti::ehRemota($_GET['id']) && $remota && $remota['servidor_fora']) {
+			$status = false;
+			$message = 'Servidor da câmera fora do ar.';
+			$data = "server_offline";
+        } elseif ($this_camera && $this_camera[0]['disabled'] == true){
 			$status = false;
 			$message = MJPEG_DISABLED;
 			$data = "disabled";
@@ -65,6 +74,9 @@ class mediaHls extends Controller {
         $port = $_GET['port'];
 
         $token = $this->createHlsToken();
+        // G2W 2026-12: câmera remota passa pelo repasse do principal (o app só
+        // aproveita caminho e query deste endereço)
+        if (G2WMulti::ehRemota($id)) return "https://$hostname:$port/remoto/hls/$id/0/playlist.m3u8?authtoken=$token";
         return "https://$hostname:$port/hls/$id/0/playlist.m3u8?authtoken=$token";
     }
 

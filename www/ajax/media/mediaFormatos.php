@@ -37,6 +37,11 @@ class mediaFormatos extends Controller
             $f = G2WGestao::formatoDe($id);
             $res[] = array('id' => $id, 'formato' => $f, 'proporcao' => G2WGestao::proporcaoDoFormato($f));
         }
+        // G2W 2026-12, multiservidor: o formato escolhido no secundário
+        foreach (G2WMulti::camerasDoUsuario($this->user) as $c) {
+            if ($c['desativada']) continue;
+            $res[] = array('id' => $c['id'], 'formato' => $c['formato'], 'proporcao' => G2WGestao::proporcaoDoFormato($c['formato']));
+        }
         die(json_encode(array('ok' => true, 'cameras' => $res)));
     }
 

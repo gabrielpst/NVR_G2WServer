@@ -24,6 +24,7 @@ require_once('Controller.php');
 require_once ('Ponvif.php');
 require_once('bc_license_wrapper.php');
 require_once('Gestao.php');
+require_once('Multiservidor.php');
 require_once('Marca.php');
 
 if (empty($nload)){
@@ -598,6 +599,10 @@ class user{
 			}
 	}
 	public function camPermission($id){
+		// G2W 2026-12, multiservidor: câmera de outro servidor tem id próprio
+		// (>= G2WMulti::ID_REMOTA_MIN) e a regra dela é decidida em G2WMulti.
+		// Sem isto, id remoto passaria (não está na lista de bloqueio).
+		if (G2WMulti::ehRemota($id)) return G2WMulti::podeVer($this, $id);
 		// G2W 2026-11, grupos de câmeras: câmera ou usuário criado por fora
 		// (cadastro antigo, direto no banco) recalcula a lista antes de decidir
 		if (G2WGestao::conferirGrupos() && !empty($this->info['id'])) {

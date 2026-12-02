@@ -77,6 +77,10 @@ class mediaTrecho extends Controller
         }
         // Câmera que não existe e câmera bloqueada dão a mesma resposta, para
         // não revelar quais ids existem.
+        // G2W 2026-12, multiservidor: câmera de outro servidor. Permissão aqui;
+        // o secundário monta o trecho com as mesmas regras e ele passa em fluxo.
+        if (G2WMulti::ehRemota($id)) $this->trechoRemoto($id, $inicio, $fim, $usuario);
+
         $cam = G2WGestao::q("SELECT id, device_name FROM Devices WHERE id=?", 'i', array($id));
         if (empty($cam) || !$this->user->camPermission($id)) {
             $this->erro(403, 'Câmera não liberada para o seu usuário.');
@@ -208,6 +212,28 @@ class mediaTrecho extends Controller
     }
 
     // ------------------------------------------------------------- auxiliares
+
+    private function trechoRemoto($id, $inicio, $fim, $usuario)
+    {
+        if (!$this->user->camPermission($id)) $this->erro(403, 'Câmera não liberada para o seu usuário.');
+        $cam = G2WMulti::camera($id);
+        $srv = $cam ? G2WMulti::servidorDaCamera($cam) : null;
+        if (!$cam || !$srv) $this->erro(404, 'Câmera não encontrada.');
+        if ($cam['servidor_fora']) $this->erro(503, 'O servidor desta câmera está fora do ar. Tente mais tarde.');
+        // um trecho por usuário também aqui (o secundário vê todos como um só)
+        $dir = rtrim(sys_get_temp_dir(), '/').'/g2w-trecho';
+        if (!is_dir($dir)) @mkdir($dir, 0700);
+        if (!$this->travar($dir.'/usuario-'.$usuario.'.lock')) {
+            header('Retry-After: 30');
+            $this->erro(429, 'Você já tem um trecho sendo baixado. Espere terminar.');
+        }
+        error_log('g2w-trecho remoto usuario='.$usuario.' camera='.$id.' inicio='.$inicio.' fim='.$fim);
+        $ok = G2WMulti::repassar($srv, 'trecho', array('camera' => $cam['remoto_id'], 'inicio' => $inicio, 'fim' => $fim),
+            array('Content-Type', 'Content-Length', 'Content-Disposition', 'Accept-Ranges', 'Cache-Control', 'Retry-After',
+                'X-G2W-Trecho-Inicio', 'X-G2W-Trecho-Fim', 'X-G2W-Trecho-Duracao', 'X-G2W-Trecho-Completo'));
+        if (!$ok) $this->erro(502, 'O servidor desta câmera não respondeu. Tente de novo.');
+        exit;
+    }
 
     private function inteiro($nome)
     {

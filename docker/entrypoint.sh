@@ -120,6 +120,14 @@ else
   log "> Snapshot updater disabled"
 fi
 
+# G2W 2026-12, multiservidor: no principal, puxa a lista de câmeras de cada
+# servidor secundário conectado (sem secundário cadastrado é só uma consulta
+# por volta). No secundário o programa só dorme. Desliga com MULTISERVIDOR=0.
+if [ "${MULTISERVIDOR:-1}" = "1" ] && [ -f /usr/share/bluecherry/www/lib/multiservidor-cli.php ]; then
+  log "> Starting multiservidor sync"
+  ( while true; do rc=0; php /usr/share/bluecherry/www/lib/multiservidor-cli.php sincronizar --laco=20 || rc=$?; log "WARN: multiservidor saiu ($rc), relançando em 10 s"; sleep 10; done ) &
+fi
+
 # Rotação do /var/log/bluecherry.log. O pacote instala /etc/logrotate.d/bluecherry,
 # mas quem chama o logrotate é o cron, e não há cron rodando no container: o
 # arquivo crescia sem limite (397 MB em produção). Aqui um laço simples faz esse
