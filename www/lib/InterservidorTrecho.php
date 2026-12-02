@@ -10,5 +10,6 @@ class interservidorTrecho extends mediaTrecho
     {
         Controller::__construct();
         $this->user = new user('id', intval($adminId));
+        $this->travaPorUsuario = false;
     }
 }

@@ -156,6 +156,8 @@ private function remotas($user) {
                 'no_ar' => $c['no_ar'],
                 'oldest_recording' => $c['antiga'] === null ? 'NULL' : (new DateTime('@'.$c['antiga']))->format('c'),
                 'servidor' => $c['servidor'],
+                // o app mostra "servidor fora do ar" em vez de só "fora do ar"
+                'motivo' => $c['servidor_fora'] ? 'servidor_fora' : '',
             );
         }
     } catch (Throwable $e) {

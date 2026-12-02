@@ -27,6 +27,14 @@ class mediaTrecho extends Controller
     const FFMPEG = '/usr/lib/bluecherry/ffmpeg';
     const FFPROBE = '/usr/lib/bluecherry/ffprobe';
 
+    // G2W 2026-12, multiservidor: no secundário quem pede é sempre o principal
+    // (um "usuário" só); a trava por usuário fica no principal
+    protected $travaPorUsuario = true;
+    // fila curta: servidor sem vaga responde 503 com X-G2W-Trecho-Fila e o
+    // app tenta de novo a cada RETRY_FILA s, por até ~60 s ("na fila")
+    const RETRY_FILA = 5;
+    const SIMULTANEOS_POR_SECUNDARIO = 2;
+
     private $apagar = array();
     private $travas = array();
     private $processo = null;
@@ -124,15 +132,16 @@ class mediaTrecho extends Controller
         if (!is_dir($dir) && !@mkdir($dir, 0700) && !is_dir($dir)) $this->erro(500, 'Sem pasta temporária no servidor.');
         $this->varrerSobras($dir);
 
-        if (!$this->travar($dir.'/usuario-'.$usuario.'.lock')) {
+        if ($this->travaPorUsuario && !$this->travar($dir.'/usuario-'.$usuario.'.lock')) {
             header('Retry-After: 30');
             $this->erro(429, 'Você já tem um trecho sendo baixado. Espere terminar.');
         }
         $vaga = false;
         for ($i = 0; $i < self::SIMULTANEOS && !$vaga; $i++) $vaga = $this->travar($dir.'/vaga-'.$i.'.lock');
         if (!$vaga) {
-            header('Retry-After: 60');
-            $this->erro(503, 'O servidor está montando outros trechos. Tente de novo em um minuto.');
+            header('Retry-After: '.self::RETRY_FILA);
+            header('X-G2W-Trecho-Fila: 1');
+            $this->erro(503, 'O servidor está montando outros trechos. Seu pedido está na fila.');
         }
 
         // Sem recodificar, a saída nunca passa da soma dos arquivos de origem.
@@ -227,10 +236,20 @@ class mediaTrecho extends Controller
             header('Retry-After: 30');
             $this->erro(429, 'Você já tem um trecho sendo baixado. Espere terminar.');
         }
+        // até 2 trechos ao mesmo tempo por secundário (o secundário confere o
+        // mesmo limite; aqui evita prender processos do PHP esperando por ele)
+        $vaga = false;
+        $srvId = intval($cam['servidor_id']);
+        for ($i = 0; $i < self::SIMULTANEOS_POR_SECUNDARIO && !$vaga; $i++) $vaga = $this->travar($dir.'/vaga-srv'.$srvId.'-'.$i.'.lock');
+        if (!$vaga) {
+            header('Retry-After: '.self::RETRY_FILA);
+            header('X-G2W-Trecho-Fila: 1');
+            $this->erro(503, 'O servidor desta câmera está montando outros trechos. Seu pedido está na fila.');
+        }
         error_log('g2w-trecho remoto usuario='.$usuario.' camera='.$id.' inicio='.$inicio.' fim='.$fim);
         $ok = G2WMulti::repassar($srv, 'trecho', array('camera' => $cam['remoto_id'], 'inicio' => $inicio, 'fim' => $fim),
             array('Content-Type', 'Content-Length', 'Content-Disposition', 'Accept-Ranges', 'Cache-Control', 'Retry-After',
-                'X-G2W-Trecho-Inicio', 'X-G2W-Trecho-Fim', 'X-G2W-Trecho-Duracao', 'X-G2W-Trecho-Completo'));
+                'X-G2W-Trecho-Inicio', 'X-G2W-Trecho-Fim', 'X-G2W-Trecho-Duracao', 'X-G2W-Trecho-Completo', 'X-G2W-Trecho-Fila'));
         if (!$ok) $this->erro(502, 'O servidor desta câmera não respondeu. Tente de novo.');
         exit;
     }
