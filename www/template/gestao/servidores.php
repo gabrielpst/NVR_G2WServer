@@ -27,6 +27,8 @@ foreach ($remotas as $c) $por_servidor[$c['servidor_id']][] = $c;
             <p class="estado estado-<?php echo $h($r[0]); ?>"><span class="ponto" aria-hidden="true"></span><?php echo $h($r[1]); ?></p>
             <p><span class="rotulo">Endereço</span> <code><?php echo $h($s['url']); ?></code></p>
             <p><span class="rotulo">Câmeras</span> <?php echo intval($s['cameras']); ?> · <span class="rotulo">Última resposta</span> <?php echo $h(G2WGestao::quando($s['ultimo_contato'])); ?></p>
+            <p><span class="rotulo">Versão</span> <?php echo $s['versao'] !== '' ? $h($s['versao']) : 'não informada (versão antiga)'; ?> · <span class="rotulo">Este servidor</span> <?php echo $h(G2WMulti::VERSAO); ?></p>
+            <?php if ($s['versao_diferente'] && $s['estado'] === 'ok') { ?><p class="nota">A conversa entre os dois servidores está em versões diferentes. Atualize primeiro os secundários e depois o principal.</p><?php } ?>
             <?php if ($s['ultimo_erro'] !== '' && $s['estado'] !== 'ok') { ?><p class="nota">Último erro: <?php echo $h($s['ultimo_erro']); ?></p><?php } ?>
             <?php if (!empty($por_servidor[$s['id']])) { ?>
             <p class="nota"><?php echo $h(implode(', ', array_column($por_servidor[$s['id']], 'nome'))); ?> — <a href="/gestao/cameras#remotas">ver nas câmeras</a></p>

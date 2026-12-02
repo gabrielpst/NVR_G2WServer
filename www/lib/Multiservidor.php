@@ -30,6 +30,14 @@
  */
 class G2WMulti
 {
+    // Linha 2.x = servidor com secundário (decisão do Gabriel, 02/12/2026; a
+    // 1.x é a sem secundário). Trocar a cada imagem. PROTOCOLO só sobe quando
+    // a conversa entre servidores muda de um jeito que o outro lado precisa
+    // saber; campo novo e opcional não sobe o protocolo.
+    const VERSAO = '2.0.0-teste1';
+    const PROTOCOLO = 1;
+    const CAB_PROTOCOLO = 'X-G2W-Interservidor';
+
     const ID_REMOTA_MIN = 100000;
     const ID_REMOTA_MAX = 999999;
     const MIDIA_FATOR = 1000000000;
@@ -173,7 +181,9 @@ class G2WMulti
         if (self::ehSecundario() || !self::temTabelas()) return array();
         $res = array();
         $agora = time();
-        foreach (G2WGestao::q("SELECT s.id, s.nome, s.url, s.ativo, s.estado, s.ultimo_contato, s.ultimo_erro, s.criado_em,
+        $temVersao = (bool)G2WGestao::q("SHOW COLUMNS FROM G2WServidores LIKE 'versao'");
+        foreach (G2WGestao::q("SELECT s.id, s.nome, s.url, s.ativo, s.estado, s.ultimo_contato, s.ultimo_erro, s.criado_em,"
+                .($temVersao ? " s.versao, s.protocolo," : " '' AS versao, 0 AS protocolo,")."
                 (SELECT COUNT(*) FROM G2WCamerasRemotas c WHERE c.servidor_id=s.id AND c.presente=1) AS cameras
                 FROM G2WServidores s ORDER BY s.nome") as $s) {
             $res[] = array(
@@ -181,6 +191,10 @@ class G2WMulti
                 'ativo' => (bool)intval($s['ativo']), 'estado' => self::estadoServidor($s, $agora),
                 'ultimo_contato' => intval($s['ultimo_contato']) ?: null, 'ultimo_erro' => (string)$s['ultimo_erro'],
                 'cameras' => intval($s['cameras']),
+                'versao' => (string)$s['versao'], 'protocolo' => intval($s['protocolo']),
+                // protocolo diferente do deste principal: atualizar o mais antigo
+                // (regra: primeiro os secundários, depois o principal)
+                'versao_diferente' => intval($s['protocolo']) !== self::PROTOCOLO,
             );
         }
         return $res;
@@ -300,7 +314,8 @@ class G2WMulti
         $url = rtrim($srv['url'], '/').'/'.ltrim($caminho, '/');
         if (strpos($caminho, '/') !== 0) $url = rtrim($srv['url'], '/').'/interservidor/'.$caminho;
         if ($params) $url .= '?'.http_build_query($params);
-        $cab = array(self::CABECALHO.': '.$srv['chave'], 'Accept-Encoding: identity');
+        $cab = array(self::CABECALHO.': '.$srv['chave'], 'Accept-Encoding: identity',
+            self::CAB_PROTOCOLO.': '.self::PROTOCOLO.'; '.self::VERSAO);
         if (!empty($opc['cabecalhos'])) $cab = array_merge($cab, $opc['cabecalhos']);
         $ch = curl_init($url);
         $o = array(
@@ -355,6 +370,9 @@ class G2WMulti
         if (self::$colunasOk) return;
         if (!G2WGestao::q("SHOW COLUMNS FROM G2WCamerasRemotas LIKE 'extra'")) {
             G2WGestao::q("ALTER TABLE G2WCamerasRemotas ADD COLUMN extra TEXT NULL AFTER presente");
+        }
+        if (!G2WGestao::q("SHOW COLUMNS FROM G2WServidores LIKE 'versao'")) {
+            G2WGestao::q("ALTER TABLE G2WServidores ADD COLUMN versao VARCHAR(40) NOT NULL DEFAULT '', ADD COLUMN protocolo INT NOT NULL DEFAULT 0");
         }
         self::$colunasOk = true;
     }
@@ -414,7 +432,11 @@ class G2WMulti
         } else {
             G2WGestao::q("UPDATE G2WCamerasRemotas SET presente=0 WHERE servidor_id=?", 'i', array($id));
         }
-        G2WGestao::q("UPDATE G2WServidores SET estado='ok', ultimo_contato=?, ultimo_erro='' WHERE id=?", 'ii', array($agora, $id));
+        // versão que o secundário informa (secundário antigo não manda: fica vazio/0)
+        $versao = isset($j['servidor']['versao']) && preg_match('/^[0-9A-Za-z.+-]{1,40}$/', (string)$j['servidor']['versao']) ? (string)$j['servidor']['versao'] : '';
+        $protocolo = isset($j['servidor']['protocolo']) ? intval($j['servidor']['protocolo']) : 0;
+        G2WGestao::q("UPDATE G2WServidores SET estado='ok', ultimo_contato=?, ultimo_erro='', versao=?, protocolo=? WHERE id=?",
+            'isii', array($agora, $versao, $protocolo, $id));
     }
 
     // ----------------------------------------------------- câmeras remotas

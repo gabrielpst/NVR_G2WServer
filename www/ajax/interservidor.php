@@ -29,6 +29,7 @@ class interservidor extends Controller
         header_remove('Set-Cookie');
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
+        header(G2WMulti::CAB_PROTOCOLO.': '.G2WMulti::PROTOCOLO.'; '.G2WMulti::VERSAO);
 
         if (!G2WMulti::ehSecundario()) $this->responder(404, array('erro' => 'nao_encontrado'));
         if ($_SERVER['REQUEST_METHOD'] !== 'GET') $this->responder(405, array('erro' => 'so_leitura'));
@@ -103,7 +104,8 @@ class interservidor extends Controller
         }
         foreach ($res as $k => $c) if (isset($antigas[$c['id']])) $res[$k]['antiga'] = $antigas[$c['id']];
         $this->responder(200, array(
-            'servidor' => array('ok' => (G2WGestao::sinalMotor() !== null), 'agora' => time()),
+            'servidor' => array('ok' => (G2WGestao::sinalMotor() !== null), 'agora' => time(),
+                'versao' => G2WMulti::VERSAO, 'protocolo' => G2WMulti::PROTOCOLO),
             'cameras' => $res,
         ));
     }
