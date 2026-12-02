@@ -1331,4 +1331,57 @@
     if (aba === 'usuarios') iniciarUsuarios();
     if (aba === 'grupos') iniciarGrupos();
     if (aba === 'gravacoes') iniciarGravacoes();
+    if (aba === 'servidores') iniciarServidores();
+
+    // ---------------------------------------------------------- Servidores
+    // G2W 2026-12, multiservidor: conectar, trocar chave, ligar/desligar.
+    function iniciarServidores() {
+        var dlgS = $('#dlg-servidor');
+        var formS = dlgS && $('[data-form-servidor]', dlgS);
+        if (!formS) return;
+        function abrirServidor(li) {
+            formS.reset();
+            formS.elements.id.value = li ? li.getAttribute('data-servidor') : '';
+            formS.elements.nome.value = li ? li.getAttribute('data-nome') : '';
+            formS.elements.url.value = li ? li.getAttribute('data-url') : '';
+            $('#dlg-servidor-t').textContent = li ? 'Trocar chave ou endereço' : 'Conectar servidor';
+            abrir(dlgS);
+            focoInicial(li ? formS.elements.chave : formS.elements.nome);
+        }
+        var novo = $('#novo-servidor');
+        if (novo) novo.addEventListener('click', function () { abrirServidor(null); });
+        $$('[data-trocar-chave]').forEach(function (b) {
+            b.addEventListener('click', function () { abrirServidor(b.closest('[data-servidor]')); });
+        });
+        formS.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            var botao = $('button[type="submit"]', formS);
+            erroForm(formS, '');
+            ocupado(botao, true, 'Conectando…');
+            enviar('servidor', {
+                id: formS.elements.id.value ? Number(formS.elements.id.value) : 0,
+                nome: formS.elements.nome.value, url: formS.elements.url.value, chave: formS.elements.chave.value
+            }).then(function (j) {
+                ocupado(botao, false);
+                formS.elements.chave.value = '';
+                if (!j.ok) { erroForm(formS, j.erro || 'Não foi possível conectar.'); return; }
+                dlgS.close();
+                aviso(j.msg || 'Servidor conectado.');
+                setTimeout(function () { window.location.reload(); }, 1200);
+            });
+        });
+        $$('[data-servidor-ativo]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var ligar = b.getAttribute('data-ativo') === '1';
+                if (!ligar && !window.confirm('Desligar este servidor? As câmeras dele saem do painel e do aplicativo até ele ser ligado de novo. Ele continua gravando.')) return;
+                ocupado(b, true, ligar ? 'Ligando…' : 'Desligando…');
+                enviar('servidor-ativo', { id: Number(b.getAttribute('data-servidor-ativo')), ativo: ligar }).then(function (j) {
+                    ocupado(b, false);
+                    if (!j.ok) { aviso(j.erro || 'Não foi possível.', 'erro'); return; }
+                    aviso(j.msg);
+                    setTimeout(function () { window.location.reload(); }, 1200);
+                });
+            });
+        });
+    }
 })();

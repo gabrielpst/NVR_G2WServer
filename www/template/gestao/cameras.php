@@ -100,6 +100,48 @@ $rotulo_padrao = array('sempre' => 'grava sempre', 'nunca' => 'não grava', 'per
     <?php } ?>
 </section>
 
+<?php if (!empty($remotas)) { /* G2W 2026-12, multiservidor */ ?>
+<section class="bloco" id="remotas" aria-labelledby="t-remotas">
+    <h2 id="t-remotas">Câmeras de outros servidores</h2>
+    <p class="intro">Gravadas nos servidores conectados (aba <a href="/gestao/servidores">Servidores</a>). Nome, gravação e endereço se ajustam no painel de cada servidor; aqui ficam o estado, o ao vivo, as gravações e os grupos.</p>
+    <?php foreach ($remotas as $c) { $x = $c['extra']; ?>
+    <div class="cartao linha-camera linha-camera-remota" data-id="<?php echo $c['id']; ?>">
+        <div class="linha-camera-imagem">
+            <?php $foto = '<span class="foto-moldura" data-formato="'.$h($c['formato']).'">'.(($x['imagem_ts'] && !$c['servidor_fora'])
+                ? '<img src="/gestao/miniatura?id='.$c['id'].'&amp;t='.intval($x['imagem_ts']).'" alt="" loading="lazy" width="640" height="360">'
+                : '<span class="sem-imagem">'.($c['servidor_fora'] ? 'Servidor fora do ar' : 'Sem imagem').'</span>').'</span>'; ?>
+            <?php if (!$c['desativada'] && !$c['servidor_fora']) { ?>
+                <a class="abre-aovivo" href="/aovivo#camera=<?php echo $c['id']; ?>" aria-label="Ver <?php echo $h($c['nome']); ?> ao vivo"><?php echo $foto; ?><span class="selo-aovivo" aria-hidden="true">Ver ao vivo</span></a>
+            <?php } else { echo $foto; } ?>
+            <p class="estado estado-<?php echo $h($c['desativada'] ? 'desativada' : $c['estado']); ?>"><span class="ponto" aria-hidden="true"></span><?php echo $h($c['desativada'] ? 'Desativada' : $c['rotulo']); ?></p>
+        </div>
+        <div class="linha-camera-campos">
+            <p class="nome-remota"><?php echo $h($c['nome']); ?></p>
+            <p class="origem-servidor"><span class="rotulo">Servidor</span> <?php echo $h($c['servidor']); ?></p>
+            <dl class="dados-remota">
+                <div><dt>Última gravação</dt><dd><?php echo $x['gravando'] ? 'gravando agora' : $h(G2WGestao::quando($x['ultima'])); ?></dd></div>
+                <div><dt>Guardado</dt><dd><?php
+                    if ($x['mais_antiga']) {
+                        $dias = max(0, intval(floor((time() - $x['mais_antiga']) / 86400)));
+                        echo $h(($dias < 1 ? 'menos de 1 dia' : $dias.' dia'.($dias > 1 ? 's' : '')).($x['bytes'] > 0 ? ', '.G2WGestao::tamanho($x['bytes']) : ''));
+                    } else { echo 'nada gravado'; } ?></dd></div>
+                <div><dt>Guardar por</dt><dd><?php echo $x['retencao_dias'] === null ? 'sem limite de dias' : intval($x['retencao_dias']).' dia'.($x['retencao_dias'] > 1 ? 's' : ''); ?></dd></div>
+            </dl>
+            <?php if ($x['detalhe'] !== '') { ?><p class="nota"><?php echo $h($x['detalhe']); ?></p><?php } ?>
+        </div>
+        <div class="linha-camera-acoes">
+            <a class="botao botao-leve" href="/gestao/gravacoes#camera=<?php echo $c['id']; ?>">Ver gravações</a>
+        </div>
+        <?php if ($grupos_ligados) { ?>
+        <p class="linha-camera-grupos"><span class="rotulo">Grupos</span> <?php echo $c['grupos'] ? $h(implode(', ', $c['grupos'])) : 'Nenhum: só administradores veem esta câmera.'; ?> <a href="/gestao/grupos">Mudar</a></p>
+        <?php } else { ?>
+        <p class="linha-camera-grupos"><span class="rotulo">Quem vê</span> Só administradores (câmera de outro servidor só chega a usuário por grupo).</p>
+        <?php } ?>
+    </div>
+    <?php } ?>
+</section>
+<?php } ?>
+
 <?php
 $locais_json = array();
 foreach ($cams as $c) $locais_json[] = array('id' => $c['id'], 'nome' => $c['nome'], 'local' => $c['local']);

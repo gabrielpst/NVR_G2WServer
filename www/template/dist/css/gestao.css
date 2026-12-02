@@ -492,3 +492,16 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--verde); 
 .opcao-instalacao h2 { font-size: 1.0625rem; margin: 0 0 4px; }
 .opcao-instalacao .nota { margin-top: 0; }
 .opcao-instalacao .opcao { font-weight: 600; white-space: nowrap; }
+
+/* G2W 2026-12, multiservidor: câmeras de outros servidores e aba Servidores */
+.nome-remota { font-weight: 700; font-size: 1.0625rem; margin: 0; }
+.origem-servidor { margin: 2px 0 8px; }
+.origem-servidor .rotulo, .linha-servidor .rotulo { font-size: .8125rem; color: var(--neutro); margin-right: 4px; }
+.dados-remota { display: grid; gap: 6px 18px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 0; }
+.dados-remota dt { font-size: .8125rem; color: var(--neutro); }
+.dados-remota dd { margin: 0; font-weight: 600; }
+.lista-servidores { list-style: none; margin: 0; padding: 0; }
+.linha-servidor { display: grid; gap: 8px; }
+.linha-servidor h2 { margin: 0; font-size: 1.125rem; }
+.linha-servidor .acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.linha-servidor code { overflow-wrap: anywhere; }

@@ -41,6 +41,22 @@ class aovivo extends Controller
                 'foto_hora' => $ts ? date('H:i', $ts) : null,
             );
         }
+        // G2W 2026-12, multiservidor: câmeras de outro servidor liberadas a
+        // este usuário (o vídeo passa pelo /remoto/hls deste servidor)
+        foreach (G2WMulti::camerasDoUsuario($this->user) as $c) {
+            if ($c['desativada']) continue;
+            $ts = $c['extra']['imagem_ts'];
+            $res[] = array(
+                'id' => $c['id'],
+                'nome' => $c['nome'],
+                'formato' => $c['formato'],
+                'foto_ts' => $ts ?: null,
+                'foto_hora' => $ts ? date('H:i', $ts) : null,
+                'remota' => true,
+                'servidor' => $c['servidor'],
+                'servidor_fora' => $c['servidor_fora'],
+            );
+        }
         return $res;
     }
 

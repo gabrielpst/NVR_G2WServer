@@ -6,6 +6,7 @@ $abas = array(
     'cameras' => array('/gestao/cameras', 'Câmeras'),
     'usuarios' => array('/gestao/usuarios', 'Usuários'),
     'grupos' => array('/gestao/grupos', 'Grupos'),
+    'servidores' => array('/gestao/servidores', 'Servidores'),
     'gravacoes' => array('/gestao/gravacoes', 'Gravações'),
     'mapa' => array('/gestao/mapa', 'Mapa'),
 );

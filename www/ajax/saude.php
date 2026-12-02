@@ -74,9 +74,19 @@ class saude extends Controller {
             );
         }
 
+        // G2W 2026-12, multiservidor: estado de cada secundário conectado
+        // (ok, fora, chave, nunca, desativado), para um aviso por servidor
+        $servidores = array();
+        foreach (G2WMulti::servidores() as $sv) {
+            $servidores[] = array('id' => $sv['id'], 'nome' => $sv['nome'], 'estado' => $sv['estado'],
+                'ok' => ($sv['estado'] === 'ok'), 'cameras' => $sv['cameras'],
+                'seg_sem_resposta' => $sv['ultimo_contato'] ? max(0, time() - $sv['ultimo_contato']) : null);
+        }
+
         $this->responder(200, array(
             'servidor' => array('ok' => (G2WGestao::sinalMotor() !== null), 'agora' => time()),
             'cameras' => $cameras,
+            'servidores' => $servidores,
         ));
     }
 

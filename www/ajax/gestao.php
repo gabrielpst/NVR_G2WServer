@@ -155,7 +155,64 @@ class gestao extends Controller
             'removidas' => G2WGestao::removidas(),
             'padrao_servidor' => G2WGestao::padraoDoServidor(),
             'discos' => G2WGestao::discos(G2WGestao::bytesPorDia($cams)),
+            // G2W 2026-12, multiservidor: câmeras dos servidores conectados (só leitura aqui)
+            'remotas' => $this->remotasComGrupos($nomes),
+            'servidores' => G2WMulti::servidores(),
         ), true);
+    }
+
+    private function remotasComGrupos($nomes)
+    {
+        $res = array();
+        foreach (G2WMulti::cameras() as $c) {
+            $c['grupos'] = isset($nomes[$c['id']]) ? $nomes[$c['id']] : array();
+            $res[] = $c;
+        }
+        return $res;
+    }
+
+    /* Aba "Servidores" (multiservidor): os secundários conectados. */
+    public function getServidores()
+    {
+        return $this->pagina('servidores', 'Servidores', array(
+            'modo' => G2WMulti::modo(),
+            'servidores' => G2WMulti::servidores(),
+            'remotas' => G2WMulti::cameras(false),
+            'maximo' => G2WMulti::MAX_SECUNDARIOS,
+        ));
+    }
+
+    /* POST /gestao/servidor {id?, nome, url, chave}: cadastra ou troca a chave.
+     * A chave nunca volta na resposta nem vai para o log. */
+    public function postServidor()
+    {
+        $e = $this->entrada();
+        $id = empty($e['id']) ? 0 : $this->inteiro($e, 'id', 1, PHP_INT_MAX);
+        if ($id && !in_array($id, array_column(G2WMulti::servidores(), 'id'), true)) $this->falha(404, 'Servidor não encontrado.');
+        try {
+            $id = G2WMulti::cadastrar(isset($e['nome']) ? $e['nome'] : '', isset($e['url']) ? $e['url'] : '',
+                isset($e['chave']) ? $e['chave'] : '', $id);
+        } catch (InvalidArgumentException $ex) {
+            $this->falha(422, $ex->getMessage());
+        } catch (Throwable $ex) {
+            error_log('G2W gestao: cadastrar servidor: '.get_class($ex));
+            $this->falha(500, 'Não foi possível cadastrar o servidor. Nada foi alterado.');
+        }
+        error_log('g2w-servidor-salvo usuario='.intval($_SESSION['id']).' servidor='.$id);
+        $this->json(array('ok' => true, 'id' => $id, 'msg' => 'Servidor conectado. As câmeras dele aparecem em até 20 segundos.'));
+    }
+
+    /* POST /gestao/servidor-ativo {id, ativo} */
+    public function postServidorAtivo()
+    {
+        $e = $this->entrada();
+        $id = $this->inteiro($e, 'id', 1, PHP_INT_MAX);
+        if (!in_array($id, array_column(G2WMulti::servidores(), 'id'), true)) $this->falha(404, 'Servidor não encontrado.');
+        G2WMulti::ativar($id, !empty($e['ativo']));
+        error_log('g2w-servidor-ativo usuario='.intval($_SESSION['id']).' servidor='.$id.' ativo='.(empty($e['ativo']) ? 0 : 1));
+        $this->json(array('ok' => true, 'msg' => empty($e['ativo'])
+            ? 'Servidor desligado: as câmeras dele saíram das listas, do aplicativo e dos grupos até ser ligado de novo.'
+            : 'Servidor ligado de novo.'));
     }
 
     /* Aba "Mapa": todas as câmeras com localização (o administrador vê todas). */
@@ -233,6 +290,8 @@ class gestao extends Controller
             if ($r['apagando']) continue;
             $cams[] = array('id' => $r['id'], 'nome' => $r['nome'].' (removida)');
         }
+        // G2W 2026-12, multiservidor
+        foreach (G2WMulti::cameras() as $c) $cams[] = array('id' => $c['id'], 'nome' => $c['nome'].' · '.$c['servidor']);
         return $this->pagina('gravacoes', 'Gravações', array('cams' => $cams, 'hoje' => date('Y-m-d')));
     }
 
@@ -273,6 +332,8 @@ class gestao extends Controller
         $dia = (string)filter_input(INPUT_GET, 'dia', FILTER_UNSAFE_RAW);
         if ($cam <= 0 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dia)) $this->falha(400, 'Escolha a câmera e o dia.');
         try {
+            session_write_close();
+            if (G2WMulti::ehRemota($cam)) $this->json(array('ok' => true) + G2WMulti::diaRemoto($cam, $dia));
             $this->json(array('ok' => true) + G2WGestao::gravacoesDoDia($cam, $dia));
         } catch (InvalidArgumentException $e) {
             $this->falha(400, $e->getMessage());
@@ -282,6 +343,10 @@ class gestao extends Controller
     public function getMiniatura()
     {
         $id = intval(filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT));
+        if (G2WMulti::ehRemota($id)) {
+            if (!G2WMulti::enviarMiniatura($id)) http_response_code(404);
+            die();
+        }
         $arq = G2WGestao::arquivoMiniatura($id);
         if ($id <= 0 || !is_file($arq)) {
             http_response_code(404);
@@ -298,6 +363,11 @@ class gestao extends Controller
     public function getMidia()
     {
         $id = intval(filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT));
+        // G2W 2026-12, multiservidor (aqui só entra administrador)
+        if (G2WMulti::ehMidiaRemota($id)) {
+            if (!G2WMulti::enviarMidia($id)) $this->falha(404, 'Gravação não encontrada ou servidor da câmera fora do ar.');
+            die();
+        }
         $r = ($id > 0) ? G2WGestao::q("SELECT filepath, start, device_id FROM Media WHERE id=? AND archive=0", 'i', array($id)) : array();
         if (!$r) $this->falha(404, 'Gravação não encontrada.');
 

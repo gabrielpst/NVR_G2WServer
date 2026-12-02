@@ -283,7 +283,8 @@
             var minha = rodada;
             obterToken(cam.id).then(function (tk) {
                 if (!vivo || encerrado || minha !== rodada) return;
-                var url = '/hls/' + cam.id + '/0/playlist.m3u8?authtoken=' + encodeURIComponent(tk);
+                // câmera de outro servidor (multiservidor): o principal repassa
+                var url = (cam.remota ? '/remoto/hls/' : '/hls/') + cam.id + '/0/playlist.m3u8?authtoken=' + encodeURIComponent(tk);
                 if (window.Hls && window.Hls.isSupported()) {
                     tocarComHls(url);
                 } else if (video.canPlayType('application/vnd.apple.mpegurl')) {

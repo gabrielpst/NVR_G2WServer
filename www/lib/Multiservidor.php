@@ -142,6 +142,7 @@ class G2WMulti
                 largura INT NOT NULL DEFAULT 0,
                 altura INT NOT NULL DEFAULT 0,
                 presente TINYINT(1) NOT NULL DEFAULT 1,
+                extra TEXT NULL,
                 atualizado_em INT NOT NULL,
                 UNIQUE KEY remota (servidor_id, remoto_id)
             ) AUTO_INCREMENT=".self::ID_REMOTA_MIN." DEFAULT CHARSET=utf8mb4");
@@ -346,9 +347,35 @@ class G2WMulti
         return $n;
     }
 
+    private static $colunasOk = false;
+
+    /* Colunas acrescentadas depois da primeira versão da tabela. */
+    private static function garantirColunas()
+    {
+        if (self::$colunasOk) return;
+        if (!G2WGestao::q("SHOW COLUMNS FROM G2WCamerasRemotas LIKE 'extra'")) {
+            G2WGestao::q("ALTER TABLE G2WCamerasRemotas ADD COLUMN extra TEXT NULL AFTER presente");
+        }
+        self::$colunasOk = true;
+    }
+
+    /* Campos do cartão do painel (sem segredo), guardados como JSON. */
+    private static function extraDaCamera($c)
+    {
+        $n = function ($v) { return ($v === null || $v === '' || !is_numeric($v)) ? null : intval($v); };
+        return json_encode(array(
+            'detalhe' => mb_substr(preg_replace('/[\x00-\x1f\x7f]/', ' ', (string)($c['detalhe'] ?? '')), 0, 300),
+            'ultima' => $n($c['ultima'] ?? null), 'gravando' => !empty($c['gravando']),
+            'imagem_ts' => $n($c['imagem_ts'] ?? null), 'retencao_dias' => $n($c['retencao_dias'] ?? null),
+            'bytes' => isset($c['bytes']) && is_numeric($c['bytes']) ? floatval($c['bytes']) : 0.0,
+            'mais_antiga' => $n($c['mais_antiga'] ?? null),
+        ), JSON_UNESCAPED_UNICODE);
+    }
+
     private static function sincronizarUm($s)
     {
         if (!$s) return;
+        self::garantirColunas();
         $id = intval($s['id']);
         $r = self::pedirCru($s, 'cameras', array(), array('tempo' => 15));
         $j = ($r['codigo'] === 200) ? json_decode($r['corpo'], true) : null;
@@ -370,15 +397,15 @@ class G2WMulti
             $estado = in_array($c['estado'] ?? '', array('ok', 'erro', 'alerta', 'desativada', 'neutro'), true) ? $c['estado'] : 'neutro';
             $formato = preg_match('/^[a-z0-9_:-]{1,10}$/', (string)($c['formato'] ?? '')) ? $c['formato'] : 'auto';
             G2WGestao::q("INSERT INTO G2WCamerasRemotas (servidor_id, remoto_id, nome, desativada, estado, rotulo, no_ar, antiga, formato,
-                    largura, altura, presente, atualizado_em)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                    largura, altura, presente, extra, atualizado_em)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
                 ON DUPLICATE KEY UPDATE nome=VALUES(nome), desativada=VALUES(desativada), estado=VALUES(estado), rotulo=VALUES(rotulo),
                     no_ar=VALUES(no_ar), antiga=VALUES(antiga), formato=VALUES(formato), largura=VALUES(largura), altura=VALUES(altura),
-                    presente=1, atualizado_em=VALUES(atualizado_em)",
-                'iisissiisiii', array($id, $rid, $nome, empty($c['desativada']) ? 0 : 1, $estado,
+                    presente=1, extra=VALUES(extra), atualizado_em=VALUES(atualizado_em)",
+                'iisissiisiisi', array($id, $rid, $nome, empty($c['desativada']) ? 0 : 1, $estado,
                     mb_substr((string)($c['rotulo'] ?? ''), 0, 60), empty($c['no_ar']) ? 0 : 1,
                     isset($c['antiga']) && $c['antiga'] !== null ? intval($c['antiga']) : null, $formato,
-                    intval($c['largura'] ?? 0), intval($c['altura'] ?? 0), $agora));
+                    intval($c['largura'] ?? 0), intval($c['altura'] ?? 0), self::extraDaCamera($c), $agora));
         }
         // câmera que saiu do secundário: some da lista, mas o id fica (grupos e
         // avulsas voltam a valer se ela reaparecer com o mesmo id lá)
@@ -430,7 +457,71 @@ class G2WMulti
             'desativada' => $desativada, 'estado' => $estado, 'rotulo' => $rotulo, 'no_ar' => $no_ar,
             'servidor_fora' => $fora, 'antiga' => $c['antiga'] === null ? null : intval($c['antiga']),
             'formato' => (string)$c['formato'], 'largura' => intval($c['largura']), 'altura' => intval($c['altura']),
+            'extra' => self::lerExtra(isset($c['extra']) ? $c['extra'] : null, $fora),
         );
+    }
+
+    private static function lerExtra($json, $fora)
+    {
+        $e = is_string($json) ? json_decode($json, true) : null;
+        $e = (is_array($e) ? $e : array()) + array('detalhe' => '', 'ultima' => null, 'gravando' => false, 'imagem_ts' => null,
+            'retencao_dias' => null, 'bytes' => 0.0, 'mais_antiga' => null);
+        if ($fora) { $e['detalhe'] = 'O principal não recebe resposta deste servidor. Ele continua gravando sozinho se só a ligação caiu.'; $e['gravando'] = false; }
+        return $e;
+    }
+
+    // --------------------------------------------- repasse para o painel web
+
+    /* Gravações de um dia de câmera remota, no formato de G2WGestao::gravacoesDoDia
+     * + primeiro_dia, com os ids traduzidos. Lança InvalidArgumentException. */
+    public static function diaRemoto($camId, $dia)
+    {
+        $cam = self::camera($camId);
+        $srv = $cam ? self::servidorDaCamera($cam) : null;
+        if (!$cam || !$srv) throw new InvalidArgumentException('Câmera não encontrada.');
+        if ($cam['servidor_fora']) throw new InvalidArgumentException('O servidor desta câmera está fora do ar.');
+        $r = self::pedirCru($srv, 'dia', array('camera' => $cam['remoto_id'], 'dia' => $dia), array('tempo' => 15));
+        $j = ($r['codigo'] === 200) ? json_decode($r['corpo'], true) : null;
+        if (!is_array($j) || !isset($j['trechos']) || !is_array($j['trechos'])) throw new InvalidArgumentException('O servidor desta câmera não respondeu.');
+        $trechos = array();
+        foreach ($j['trechos'] as $t) {
+            $mid = self::idMidia($camId, $t['id'] ?? 0);
+            if (!$mid) continue;
+            $trechos[] = array('id' => $mid, 'inicio' => intval($t['inicio'] ?? 0), 'fim' => intval($t['fim'] ?? 0),
+                'bytes' => isset($t['bytes']) && is_numeric($t['bytes']) ? floatval($t['bytes']) : null, 'aberto' => !empty($t['aberto']));
+        }
+        $dt = function ($v) { return (is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) ? $v : null; };
+        return array('inicio_dia' => intval($j['inicio_dia'] ?? 0), 'fim_dia' => intval($j['fim_dia'] ?? 0), 'trechos' => $trechos,
+            'primeiro_dia' => $dt($j['primeiro_dia'] ?? null), 'agora' => intval($j['agora'] ?? time()), 'hoje' => $dt($j['hoje'] ?? null));
+    }
+
+    /* Entrega (com Range) a gravação remota. A permissão sobre a câmera já
+     * foi conferida por quem chama. Devolve false se não deu. */
+    public static function enviarMidia($idCompleto)
+    {
+        list($camId, $midia) = self::separarMidia($idCompleto);
+        $cam = self::camera($camId);
+        $srv = $cam ? self::servidorDaCamera($cam) : null;
+        if (!$cam || !$srv || $cam['servidor_fora'] || $midia < 1) return false;
+        session_write_close();
+        return self::repassar($srv, 'midia', array('camera' => $cam['remoto_id'], 'id' => $midia),
+            array('Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges'));
+    }
+
+    /* Entrega a foto recente da câmera remota. Devolve false se não deu. */
+    public static function enviarMiniatura($camId)
+    {
+        $cam = self::camera($camId);
+        $srv = $cam ? self::servidorDaCamera($cam) : null;
+        if (!$cam || !$srv || $cam['servidor_fora']) return false;
+        session_write_close();
+        $r = self::pedirCru($srv, 'miniatura', array('camera' => $cam['remoto_id']), array('tempo' => 20));
+        if ($r['codigo'] !== 200 || strpos($r['tipo'], 'image/jpeg') !== 0) return false;
+        header('Content-Type: image/jpeg');
+        header('Cache-Control: private, no-store');
+        header('Content-Length: '.strlen($r['corpo']));
+        echo $r['corpo'];
+        return true;
     }
 
     /* A permissão de câmera remota, sempre decidida aqui no principal.

@@ -42,6 +42,11 @@ class gravacoes extends Controller
             $ts = @filemtime(G2WGestao::arquivoMiniatura($id));
             $res[] = array('id' => $id, 'nome' => (string)$c['device_name'], 'foto_ts' => $ts ?: null);
         }
+        // G2W 2026-12, multiservidor: só as que a regra do principal libera
+        foreach (G2WMulti::camerasDoUsuario($this->user) as $c) {
+            if ($c['desativada']) continue;
+            $res[] = array('id' => $c['id'], 'nome' => $c['nome'], 'foto_ts' => $c['extra']['imagem_ts']);
+        }
         return $res;
     }
 
@@ -88,6 +93,19 @@ class gravacoes extends Controller
         if ($cam <= 0 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dia)) {
             $this->json(array('ok' => false, 'erro' => 'Escolha a câmera e o dia.'), 422);
         }
+        // G2W 2026-12, multiservidor: câmera de outro servidor
+        if (G2WMulti::ehRemota($cam)) {
+            if (!$this->user->camPermission($cam)) $this->json(array('ok' => false, 'erro' => 'Câmera não liberada para o seu usuário.'), 403);
+            try {
+                $r = G2WMulti::diaRemoto($cam, $dia);
+            } catch (InvalidArgumentException $e) {
+                $this->json(array('ok' => false, 'erro' => $e->getMessage()), 502);
+            }
+            $trechos = array();
+            foreach ($r['trechos'] as $t) $trechos[] = array('id' => $t['id'], 'inicio' => $t['inicio'], 'fim' => $t['fim'], 'aberto' => $t['aberto']);
+            $this->json(array('ok' => true, 'inicio_dia' => $r['inicio_dia'], 'fim_dia' => $r['fim_dia'], 'trechos' => $trechos,
+                'agora' => $r['agora'], 'hoje' => $r['hoje'] ?: date('Y-m-d'), 'primeiro_dia' => $r['primeiro_dia']));
+        }
         // câmera inexistente e câmera bloqueada dão a mesma resposta
         if (!G2WGestao::q("SELECT id FROM Devices WHERE id=?", 'i', array($cam)) || !$this->user->camPermission($cam)) {
             $this->json(array('ok' => false, 'erro' => 'Câmera não liberada para o seu usuário.'), 403);
@@ -112,6 +130,14 @@ class gravacoes extends Controller
     {
         $this->exigir();
         $id = intval(filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT));
+        // G2W 2026-12, multiservidor: a câmera vem no id; permissão aqui
+        if (G2WMulti::ehMidiaRemota($id)) {
+            list($camId) = G2WMulti::separarMidia($id);
+            if (!$this->user->camPermission($camId) || !G2WMulti::enviarMidia($id)) {
+                $this->json(array('ok' => false, 'erro' => 'Gravação não encontrada.'), 404);
+            }
+            die();
+        }
         $r = ($id > 0) ? G2WGestao::q("SELECT filepath, device_id FROM Media WHERE id=? AND filepath<>'' AND end>0", 'i', array($id)) : array();
         // gravação inexistente e gravação de câmera bloqueada: a mesma resposta
         if (!$r || !$this->user->camPermission(intval($r[0]['device_id']))) {

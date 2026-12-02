@@ -90,6 +90,10 @@ class interservidor extends Controller
                 'id' => $id, 'nome' => (string)$c['nome'], 'desativada' => (bool)$c['desativada'],
                 'estado' => $c['estado']['nivel'], 'rotulo' => $c['estado']['rotulo'], 'no_ar' => (bool)$c['no_ar'],
                 'antiga' => null, 'formato' => isset($formatos[$id]) ? $formatos[$id] : 'auto',
+                // para o painel do principal (cartão da câmera)
+                'detalhe' => (string)$c['estado']['detalhe'], 'ultima' => $c['ultima_gravacao'],
+                'gravando' => (bool)$c['gravando'], 'imagem_ts' => $c['imagem_ts'],
+                'retencao_dias' => $c['retencao_dias'], 'bytes' => $c['bytes'], 'mais_antiga' => $c['mais_antiga'],
             );
         }
         // gravação mais antiga ainda no disco (a mesma regra do devices.php)
@@ -143,6 +147,27 @@ class interservidor extends Controller
             );
         }
         $this->responder(200, array('eventos' => $res));
+    }
+
+    /* Gravações de um dia da câmera (linha do tempo do painel), no fuso
+     * deste servidor. Ids de gravação daqui; o principal os traduz. */
+    public function getDia()
+    {
+        $cam = $this->inteiro('camera');
+        $dia = isset($_GET['dia']) && is_string($_GET['dia']) ? $_GET['dia'] : '';
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dia)) $this->responder(422, array('erro' => 'parametro_dia'));
+        $this->cameraExiste($cam);
+        G2WGestao::aplicarFuso();
+        try {
+            $r = G2WGestao::gravacoesDoDia($cam, $dia);
+        } catch (InvalidArgumentException $e) {
+            $this->responder(422, array('erro' => 'parametro_dia'));
+        }
+        $pri = G2WGestao::q("SELECT MIN(start) AS t FROM Media WHERE device_id=? AND filepath<>'' AND archive=0", 'i', array($cam));
+        $r['primeiro_dia'] = !empty($pri[0]['t']) ? date('Y-m-d', intval($pri[0]['t'])) : null;
+        $r['agora'] = time();
+        $r['hoje'] = date('Y-m-d');
+        $this->responder(200, $r);
     }
 
     public function getMidia()
