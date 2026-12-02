@@ -436,23 +436,20 @@ class G2WMulti
     /* A permissão de câmera remota, sempre decidida aqui no principal.
      *  - administrador: vê;
      *  - grupos ligados: só se a câmera está num grupo dele ou é avulsa dele;
-     *  - grupos desligados: só quem vê todas as câmeras locais (lista de
-     *    bloqueio vazia). Câmera remota nunca entra na lista de bloqueio
-     *    (varchar 255, e o motor local não a conhece). */
+     *  - grupos desligados: ninguém além do administrador. Câmera remota
+     *    nunca entra na lista de bloqueio (varchar 255, e o motor local não a
+     *    conhece), e "lista vazia = vê tudo" daria as câmeras de outro cliente
+     *    a todo usuário antigo (achado no teste do S4, 02/12: 179 de 180).
+     *    Liberar câmera remota exige grupo ou avulsa, sempre de propósito. */
     public static function podeVer($user, $id)
     {
         if (!self::camera($id)) return false;
         $u = is_object($user) ? $user->info : $user;
         if (empty($u['id'])) return false;
         if (!empty($u['access_setup'])) return true;
-        if (G2WGestao::gruposLigados()) {
-            $p = G2WGestao::permitidasPorTabela(array(intval($u['id'])));
-            return isset($p[intval($u['id'])][intval($id)]);
-        }
-        $bloq = $u['access_device_list'];
-        if (!is_array($bloq)) $bloq = explode(',', (string)$bloq);
-        foreach ($bloq as $b) if (trim((string)$b) !== '') return false;
-        return true;
+        if (!G2WGestao::gruposLigados()) return false;
+        $p = G2WGestao::permitidasPorTabela(array(intval($u['id'])));
+        return isset($p[intval($u['id'])][intval($id)]);
     }
 
     /* Câmeras remotas que o usuário pode ver. */

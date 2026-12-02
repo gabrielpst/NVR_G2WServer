@@ -45,14 +45,14 @@ class remoto extends Controller
         // quem pede: pela chave do ao vivo, ou pela sessão/Basic
         $token = isset($_GET['authtoken']) && is_string($_GET['authtoken']) ? $_GET['authtoken'] : '';
         if ($token !== '') {
+            // a chave não usa a sessão: não deixar arquivo nem cookie por pedido
+            if (empty($_SESSION['id'])) { session_destroy(); header_remove('Set-Cookie'); }
+            else session_write_close();
             if (!preg_match('/^[0-9a-f]{40}$/', $token)) $this->negar(403, 'Chave inválida.');
             $r = G2WGestao::q("SELECT user_id FROM HlsAuthTokens WHERE token=? LIMIT 1", 's', array($token));
             if (!$r) $this->negar(403, 'Chave inválida ou vencida.');
             $user = new user('id', intval($r[0]['user_id']));
             if (empty($user->info['id'])) $this->negar(403, 'Chave inválida.');
-            // a chave não usa a sessão: não deixar arquivo nem cookie por pedido
-            if (empty($_SESSION['id'])) { session_destroy(); header_remove('Set-Cookie'); }
-            else session_write_close();
         } else {
             $this->chAccess('basic');
             $user = $this->user;
